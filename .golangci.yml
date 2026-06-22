@@ -1,0 +1,57 @@
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  disable-all: true
+  enable:
+    - errcheck      # unchecked errors
+    - govet         # suspicious constructs
+    - ineffassign   # unused assignments
+    - staticcheck   # broad static analysis
+    - unused        # unused code
+    - gofmt         # formatting
+    - goimports     # import grouping/ordering
+    - misspell      # common misspellings
+    - revive        # style/lint rules
+    - gocritic      # opinionated diagnostics
+    - gosec         # security issues
+    - bodyclose     # unclosed HTTP response bodies
+    - unconvert     # redundant type conversions
+    - errorlint     # error wrapping correctness
+    - nakedret      # naked returns in long funcs
+    - whitespace    # leading/trailing whitespace
+
+linters-settings:
+  gofmt:
+    simplify: true
+  goimports:
+    local-prefixes: notifications-api
+  govet:
+    enable:
+      - nilness
+  revive:
+    rules:
+      - name: exported
+      - name: var-naming
+      - name: error-return
+      - name: error-strings
+      - name: context-as-argument
+  gocritic:
+    enabled-tags:
+      - diagnostic
+      - performance
+      - style
+  nakedret:
+    max-func-lines: 30
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  exclude-rules:
+    # Test files relax security and error-check noise.
+    - path: _test\.go
+      linters:
+        - gosec
+        - errcheck
+        - bodyclose
