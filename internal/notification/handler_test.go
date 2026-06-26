@@ -10,11 +10,20 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"notifications-api/internal/auth"
 )
 
 func init() {
 	gin.SetMode(gin.TestMode)
 }
+
+// allowAll is an auth.Authenticator that accepts every user id.
+type allowAll struct{}
+
+func (allowAll) Exists(_ context.Context, _ int64) (bool, error) { return true, nil }
+
+var testTokens = auth.NewTokenManager("test-secret", time.Hour)
 
 // fakeService is an in-memory Service implementation for handler tests.
 type fakeService struct {
@@ -26,36 +35,38 @@ func newFakeService() *fakeService {
 	return &fakeService{items: make(map[int64]*Notification), nextID: 1}
 }
 
-func (f *fakeService) Create(_ context.Context, in CreateInput) (*Notification, error) {
+func (f *fakeService) Create(_ context.Context, userID int64, in CreateInput) (*Notification, error) {
 	status := in.Status
 	if status == "" {
 		status = StatusUnread
 	}
-	n := &Notification{ID: f.nextID, Text: in.Text, Status: status, UserID: in.UserID, Timestamp: time.Now()}
+	n := &Notification{ID: f.nextID, Text: in.Text, Status: status, UserID: userID, Timestamp: time.Now()}
 	f.items[n.ID] = n
 	f.nextID++
 	return n, nil
 }
 
-func (f *fakeService) Get(_ context.Context, id int64) (*Notification, error) {
+func (f *fakeService) Get(_ context.Context, userID, id int64) (*Notification, error) {
 	n, ok := f.items[id]
-	if !ok {
+	if !ok || n.UserID != userID {
 		return nil, ErrNotFound
 	}
 	return n, nil
 }
 
-func (f *fakeService) List(_ context.Context) ([]Notification, error) {
+func (f *fakeService) List(_ context.Context, userID int64) ([]Notification, error) {
 	out := make([]Notification, 0, len(f.items))
 	for _, n := range f.items {
-		out = append(out, *n)
+		if n.UserID == userID {
+			out = append(out, *n)
+		}
 	}
 	return out, nil
 }
 
-func (f *fakeService) Update(_ context.Context, id int64, in UpdateInput) (*Notification, error) {
+func (f *fakeService) Update(_ context.Context, userID, id int64, in UpdateInput) (*Notification, error) {
 	n, ok := f.items[id]
-	if !ok {
+	if !ok || n.UserID != userID {
 		return nil, ErrNotFound
 	}
 	n.Text = in.Text
@@ -63,8 +74,9 @@ func (f *fakeService) Update(_ context.Context, id int64, in UpdateInput) (*Noti
 	return n, nil
 }
 
-func (f *fakeService) Delete(_ context.Context, id int64) error {
-	if _, ok := f.items[id]; !ok {
+func (f *fakeService) Delete(_ context.Context, userID, id int64) error {
+	n, ok := f.items[id]
+	if !ok || n.UserID != userID {
 		return ErrNotFound
 	}
 	delete(f.items, id)
@@ -73,14 +85,19 @@ func (f *fakeService) Delete(_ context.Context, id int64) error {
 
 func testServer() *gin.Engine {
 	router := gin.New()
-	NewHandler(newFakeService()).Register(router)
+	g := router.Group("/", auth.RequireUser(testTokens, allowAll{}))
+	NewHandler(newFakeService()).Register(g)
 	return router
 }
 
 func do(t *testing.T, router *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	reader := strings.NewReader(body)
-	req := httptest.NewRequest(method, path, reader)
+	token, err := testTokens.Issue(1)
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	return rec
@@ -89,7 +106,7 @@ func do(t *testing.T, router *gin.Engine, method, path, body string) *httptest.R
 func TestCreateAndGet(t *testing.T) {
 	mux := testServer()
 
-	rec := do(t, mux, http.MethodPost, "/notifications", `{"text":"hi","user_id":7}`)
+	rec := do(t, mux, http.MethodPost, "/notifications", `{"text":"hi"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -109,7 +126,7 @@ func TestCreateAndGet(t *testing.T) {
 
 func TestCreateValidation(t *testing.T) {
 	mux := testServer()
-	rec := do(t, mux, http.MethodPost, "/notifications", `{"text":"","user_id":0}`)
+	rec := do(t, mux, http.MethodPost, "/notifications", `{"text":""}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", rec.Code)
 	}
@@ -117,7 +134,7 @@ func TestCreateValidation(t *testing.T) {
 
 func TestCreateInvalidStatus(t *testing.T) {
 	mux := testServer()
-	rec := do(t, mux, http.MethodPost, "/notifications", `{"text":"hi","user_id":1,"status":"bogus"}`)
+	rec := do(t, mux, http.MethodPost, "/notifications", `{"text":"hi","status":"bogus"}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", rec.Code)
 	}
@@ -133,7 +150,7 @@ func TestGetNotFound(t *testing.T) {
 
 func TestUpdate(t *testing.T) {
 	mux := testServer()
-	do(t, mux, http.MethodPost, "/notifications", `{"text":"hi","user_id":1}`)
+	do(t, mux, http.MethodPost, "/notifications", `{"text":"hi"}`)
 
 	rec := do(t, mux, http.MethodPut, "/notifications/1", `{"text":"bye","status":"read"}`)
 	if rec.Code != http.StatusOK {
@@ -146,9 +163,45 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+func TestUpdateNotFound(t *testing.T) {
+	mux := testServer()
+	rec := do(t, mux, http.MethodPut, "/notifications/999", `{"text":"bye","status":"read"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
+
+func TestUpdateValidation(t *testing.T) {
+	mux := testServer()
+	do(t, mux, http.MethodPost, "/notifications", `{"text":"hi"}`)
+
+	cases := map[string]string{
+		"empty text":     `{"text":"","status":"read"}`,
+		"invalid status": `{"text":"bye","status":"bogus"}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := do(t, mux, http.MethodPut, "/notifications/1", body)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d", rec.Code)
+			}
+		})
+	}
+}
+
+func TestInvalidID(t *testing.T) {
+	mux := testServer()
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		rec := do(t, mux, method, "/notifications/abc", `{"text":"x","status":"read"}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s invalid id: expected 400, got %d", method, rec.Code)
+		}
+	}
+}
+
 func TestDelete(t *testing.T) {
 	mux := testServer()
-	do(t, mux, http.MethodPost, "/notifications", `{"text":"hi","user_id":1}`)
+	do(t, mux, http.MethodPost, "/notifications", `{"text":"hi"}`)
 
 	rec := do(t, mux, http.MethodDelete, "/notifications/1", "")
 	if rec.Code != http.StatusNoContent {
@@ -162,8 +215,8 @@ func TestDelete(t *testing.T) {
 
 func TestList(t *testing.T) {
 	mux := testServer()
-	do(t, mux, http.MethodPost, "/notifications", `{"text":"a","user_id":1}`)
-	do(t, mux, http.MethodPost, "/notifications", `{"text":"b","user_id":2}`)
+	do(t, mux, http.MethodPost, "/notifications", `{"text":"a"}`)
+	do(t, mux, http.MethodPost, "/notifications", `{"text":"b"}`)
 
 	rec := do(t, mux, http.MethodGet, "/notifications", "")
 	if rec.Code != http.StatusOK {

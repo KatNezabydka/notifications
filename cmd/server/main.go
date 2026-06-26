@@ -10,8 +10,10 @@ import (
 	"syscall"
 	"time"
 
+	"notifications-api/internal/auth"
 	"notifications-api/internal/db"
 	"notifications-api/internal/notification"
+	"notifications-api/internal/user"
 
 	"github.com/gin-gonic/gin"
 )
@@ -28,6 +30,11 @@ func run() error {
 
 	dsn := getenv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/notifications?sslmode=disable")
 	addr := getenv("HTTP_ADDR", ":8080")
+	jwtSecret := getenv("JWT_SECRET", "dev-secret-change-me")
+
+	if err := db.Migrate(dsn); err != nil {
+		return err
+	}
 
 	pool, err := db.Connect(ctx, dsn)
 	if err != nil {
@@ -35,18 +42,10 @@ func run() error {
 	}
 	defer pool.Close()
 
-	if err := db.Migrate(ctx, pool); err != nil {
-		return err
-	}
-
-	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery())
-	router.GET("/healthz", func(c *gin.Context) {
-		c.String(http.StatusOK, "ok")
-	})
-
-	store := notification.NewStore(pool)
-	notification.NewHandler(store).Register(router)
+	tokens := auth.NewTokenManager(jwtSecret, 24*time.Hour)
+	userSvc := user.NewService(user.NewRepository(pool), tokens)
+	notifSvc := notification.NewService(notification.NewRepository(pool))
+	router := newRouter(tokens, userSvc, notifSvc)
 
 	srv := &http.Server{
 		Addr:         addr,
@@ -72,6 +71,24 @@ func run() error {
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	}
+}
+
+// newRouter wires the HTTP routes: public health and auth endpoints, plus the
+// notification CRUD routes behind bearer-token authentication. The user service
+// doubles as the auth middleware's Authenticator.
+func newRouter(tokens *auth.TokenManager, users *user.Service, notifs *notification.Service) *gin.Engine {
+	router := gin.New()
+	router.Use(gin.Logger(), gin.Recovery())
+	router.GET("/healthz", func(c *gin.Context) {
+		c.String(http.StatusOK, "ok")
+	})
+
+	user.NewHandler(users).Register(router)
+
+	protected := router.Group("/", auth.RequireUser(tokens, users))
+	notification.NewHandler(notifs).Register(protected)
+
+	return router
 }
 
 func getenv(key, fallback string) string {

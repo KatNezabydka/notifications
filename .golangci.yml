@@ -1,57 +1,74 @@
+version: "2"
 run:
-  timeout: 5m
   tests: true
-
 linters:
-  disable-all: true
+  default: none
   enable:
-    - errcheck      # unchecked errors
-    - govet         # suspicious constructs
-    - ineffassign   # unused assignments
-    - staticcheck   # broad static analysis
-    - unused        # unused code
-    - gofmt         # formatting
-    - goimports     # import grouping/ordering
-    - misspell      # common misspellings
-    - revive        # style/lint rules
-    - gocritic      # opinionated diagnostics
-    - gosec         # security issues
-    - bodyclose     # unclosed HTTP response bodies
-    - unconvert     # redundant type conversions
-    - errorlint     # error wrapping correctness
-    - nakedret      # naked returns in long funcs
-    - whitespace    # leading/trailing whitespace
-
-linters-settings:
-  gofmt:
-    simplify: true
-  goimports:
-    local-prefixes: notifications-api
-  govet:
-    enable:
-      - nilness
-  revive:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - gocritic
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - nakedret
+    - revive
+    - staticcheck
+    - unconvert
+    - unused
+    - whitespace
+  settings:
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - performance
+        - style
+    govet:
+      enable:
+        - nilness
+    nakedret:
+      max-func-lines: 30
+    revive:
+      rules:
+        - name: exported
+        - name: var-naming
+        - name: error-return
+        - name: error-strings
+        - name: context-as-argument
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
     rules:
-      - name: exported
-      - name: var-naming
-      - name: error-return
-      - name: error-strings
-      - name: context-as-argument
-  gocritic:
-    enabled-tags:
-      - diagnostic
-      - performance
-      - style
-  nakedret:
-    max-func-lines: 30
-
+      - linters:
+          - bodyclose
+          - errcheck
+          - gosec
+        path: _test\.go
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
-  exclude-rules:
-    # Test files relax security and error-check noise.
-    - path: _test\.go
-      linters:
-        - gosec
-        - errcheck
-        - bodyclose
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    gofmt:
+      simplify: true
+    goimports:
+      local-prefixes:
+        - notifications-api
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$

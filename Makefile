@@ -1,8 +1,11 @@
-.PHONY: help build run test vet fmt lint lint-fix tidy docker-build up down logs clean
+.PHONY: help build run seed migrate-up migrate-down migrate-create migrate-version migrate-force test vet fmt lint lint-fix tidy docker-build up down logs clean
 
 APP := notifications-api
-GOLANGCI_VERSION ?= v1.62.2
+GOLANGCI_VERSION ?= v2.12.2
+MIGRATE_VERSION ?= v4.19.1
 GOBIN ?= $(shell go env GOPATH)/bin
+MIGRATIONS_DIR := internal/db/migrations
+DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/notifications?sslmode=disable
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -13,6 +16,27 @@ build: ## Build the server binary into ./bin
 
 run: ## Run the server locally (needs Postgres reachable via DATABASE_URL)
 	go run ./cmd/server
+
+seed: ## Seed the DB with 1000 users and 1M notifications (TRUNCATEs first)
+	go run ./cmd/seed
+
+migrate-up: $(GOBIN)/migrate ## Apply all pending up migrations
+	$(GOBIN)/migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)" up
+
+migrate-down: $(GOBIN)/migrate ## Roll back the most recent migration
+	$(GOBIN)/migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)" down 1
+
+migrate-create: $(GOBIN)/migrate ## Scaffold a new migration (make migrate-create name=add_foo)
+	$(GOBIN)/migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq $(name)
+
+migrate-version: $(GOBIN)/migrate ## Print the current migration version
+	$(GOBIN)/migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)" version
+
+migrate-force: $(GOBIN)/migrate ## Force the migration version (make migrate-force version=1)
+	$(GOBIN)/migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)" force $(version)
+
+$(GOBIN)/migrate:
+	go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@$(MIGRATE_VERSION)
 
 test: ## Run all tests
 	go test ./... -count=1
@@ -30,7 +54,7 @@ lint-fix: $(GOBIN)/golangci-lint ## Run golangci-lint with autofix
 	$(GOBIN)/golangci-lint run --fix ./...
 
 $(GOBIN)/golangci-lint:
-	go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_VERSION)
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 
 tidy: ## Sync go.mod/go.sum
 	go mod tidy

@@ -8,22 +8,25 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+
+	"notifications-api/internal/auth"
 )
 
-// Service is the persistence behaviour the handler depends on.
-type Service interface {
-	Create(ctx context.Context, in CreateInput) (*Notification, error)
-	Get(ctx context.Context, id int64) (*Notification, error)
-	List(ctx context.Context) ([]Notification, error)
-	Update(ctx context.Context, id int64, in UpdateInput) (*Notification, error)
-	Delete(ctx context.Context, id int64) error
+// service is the business behaviour the handler depends on. Every operation is
+// scoped to the authenticated user.
+type service interface {
+	Create(ctx context.Context, userID int64, in CreateInput) (*Notification, error)
+	Get(ctx context.Context, userID, id int64) (*Notification, error)
+	List(ctx context.Context, userID int64) ([]Notification, error)
+	Update(ctx context.Context, userID, id int64, in UpdateInput) (*Notification, error)
+	Delete(ctx context.Context, userID, id int64) error
 }
 
 type Handler struct {
-	svc Service
+	svc service
 }
 
-func NewHandler(svc Service) *Handler {
+func NewHandler(svc service) *Handler {
 	return &Handler{svc: svc}
 }
 
@@ -46,7 +49,7 @@ func (h *Handler) create(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	n, err := h.svc.Create(c.Request.Context(), in)
+	n, err := h.svc.Create(c.Request.Context(), auth.UserID(c), in)
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "could not create notification")
 		return
@@ -55,7 +58,7 @@ func (h *Handler) create(c *gin.Context) {
 }
 
 func (h *Handler) list(c *gin.Context) {
-	notifications, err := h.svc.List(c.Request.Context())
+	notifications, err := h.svc.List(c.Request.Context(), auth.UserID(c))
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "could not list notifications")
 		return
@@ -69,7 +72,7 @@ func (h *Handler) get(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "invalid id")
 		return
 	}
-	n, err := h.svc.Get(c.Request.Context(), id)
+	n, err := h.svc.Get(c.Request.Context(), auth.UserID(c), id)
 	if errors.Is(err, ErrNotFound) {
 		writeError(c, http.StatusNotFound, "notification not found")
 		return
@@ -96,7 +99,7 @@ func (h *Handler) update(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	n, err := h.svc.Update(c.Request.Context(), id, in)
+	n, err := h.svc.Update(c.Request.Context(), auth.UserID(c), id, in)
 	if errors.Is(err, ErrNotFound) {
 		writeError(c, http.StatusNotFound, "notification not found")
 		return
@@ -114,7 +117,7 @@ func (h *Handler) delete(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "invalid id")
 		return
 	}
-	err = h.svc.Delete(c.Request.Context(), id)
+	err = h.svc.Delete(c.Request.Context(), auth.UserID(c), id)
 	if errors.Is(err, ErrNotFound) {
 		writeError(c, http.StatusNotFound, "notification not found")
 		return
