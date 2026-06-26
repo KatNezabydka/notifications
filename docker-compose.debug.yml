@@ -1,0 +1,16 @@
+# Debug override. Use together with the base compose file:
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up --build
+# (or `make debug-up`). The API then runs under Delve, listening on :2345 for a
+# remote debugger while still serving HTTP on :8080.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile-debug
+    ports:
+      - "2345:2345"
+    # Required for Delve to control the traced process inside the container.
+    security_opt:
+      - "seccomp:unconfined"
+    cap_add:
+      - SYS_PTRACE

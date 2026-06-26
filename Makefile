@@ -1,4 +1,6 @@
-.PHONY: help build run seed migrate-up migrate-down migrate-create migrate-version migrate-force test vet fmt lint lint-fix tidy docker-build up down logs clean
+.PHONY: help build run seed migrate-up migrate-down migrate-create migrate-version migrate-force test vet fmt lint lint-fix tidy docker-build up down start stop logs debug-up debug-down debug-start debug-stop clean
+
+DEBUG_COMPOSE := docker compose -f docker-compose.yml -f docker-compose.debug.yml
 
 APP := notifications-api
 GOLANGCI_VERSION ?= v2.12.2
@@ -68,8 +70,26 @@ up: ## Start API + Postgres via docker compose
 down: ## Stop and remove containers
 	docker compose down
 
+start: ## Start the already-built containers (no rebuild)
+	docker compose up --no-build -d
+
+stop: ## Stop the running containers without removing them
+	docker compose stop
+
 logs: ## Tail the API container logs
 	docker compose logs -f api
+
+debug-up: ## Start API under Delve (remote debug on :2345) + Postgres
+	$(DEBUG_COMPOSE) up --build -d
+
+debug-down: ## Stop and remove the debug stack
+	$(DEBUG_COMPOSE) down
+
+debug-start: ## Start the already-built debug containers (no rebuild)
+	$(DEBUG_COMPOSE) up --no-build -d
+
+debug-stop: ## Stop the debug containers without removing them
+	$(DEBUG_COMPOSE) stop
 
 clean: ## Remove build artifacts
 	rm -rf bin

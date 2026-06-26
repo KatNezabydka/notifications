@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+# Debug image: runs the server under Delve so GoLand (or any DAP client) can
+# attach for remote debugging. Not for production use.
+
+FROM golang:1.25-alpine AS debug
+WORKDIR /src
+
+# Delve, the Go debugger. Installed into /go/bin, which is already on PATH.
+RUN go install github.com/go-delve/delve/cmd/dlv@latest
+
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+
+# Disable optimizations and inlining so breakpoints and variables map cleanly.
+RUN go build -gcflags="all=-N -l" -o /out/server ./cmd/server
+
+# 8080 = HTTP API, 2345 = Delve debug server.
+EXPOSE 8080 2345
+
+# --continue starts the API immediately and keeps serving; --accept-multiclient
+# lets GoLand attach/detach at any time without killing the process.
+ENTRYPOINT ["dlv", "exec", "/out/server", \
+  "--headless", "--listen=:2345", "--api-version=2", \
+  "--accept-multiclient", "--continue", "--log"]
