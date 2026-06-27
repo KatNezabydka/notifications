@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"notifications-api/internal/db"
+
+	"github.com/joho/godotenv"
 )
 
 //go:embed seed.sql
@@ -20,6 +22,8 @@ func main() {
 }
 
 func run() error {
+	_ = godotenv.Load()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 

@@ -16,6 +16,7 @@ import (
 	"notifications-api/internal/user"
 
 	"github.com/gin-gonic/gin"
+	"github.com/joho/godotenv"
 )
 
 func main() {
@@ -25,6 +26,9 @@ func main() {
 }
 
 func run() error {
+	// Load .env if present; real environment variables still take precedence.
+	_ = godotenv.Load()
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 

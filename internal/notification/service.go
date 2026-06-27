@@ -6,7 +6,7 @@ import "context"
 type repository interface {
 	Create(ctx context.Context, n Notification) (*Notification, error)
 	Get(ctx context.Context, userID, id int64) (*Notification, error)
-	List(ctx context.Context, userID int64) ([]Notification, error)
+	List(ctx context.Context, userID int64, limit, offset int) ([]Notification, error)
 	Update(ctx context.Context, userID, id int64, in UpdateInput) (*Notification, error)
 	Delete(ctx context.Context, userID, id int64) error
 }
@@ -32,8 +32,8 @@ func (s *Service) Get(ctx context.Context, userID, id int64) (*Notification, err
 	return s.repo.Get(ctx, userID, id)
 }
 
-func (s *Service) List(ctx context.Context, userID int64) ([]Notification, error) {
-	return s.repo.List(ctx, userID)
+func (s *Service) List(ctx context.Context, userID int64, limit, offset int) ([]Notification, error) {
+	return s.repo.List(ctx, userID, limit, offset)
 }
 
 func (s *Service) Update(ctx context.Context, userID, id int64, in UpdateInput) (*Notification, error) {

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"notifications-api/internal/httpx"
 )
 
 // contextKey is the gin context key under which the authenticated user id is
@@ -23,22 +25,22 @@ func RequireUser(tokens *TokenManager, a Authenticator) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		raw, ok := bearerToken(c)
 		if !ok {
-			abort(c, http.StatusUnauthorized, "missing bearer token")
+			httpx.Error(c, http.StatusUnauthorized, "missing bearer token")
 			return
 		}
 		id, err := tokens.Parse(raw)
 		if err != nil {
-			abort(c, http.StatusUnauthorized, "invalid or expired token")
+			httpx.Error(c, http.StatusUnauthorized, "invalid or expired token")
 			return
 		}
 
 		exists, err := a.Exists(c.Request.Context(), id)
 		if err != nil {
-			abort(c, http.StatusInternalServerError, "could not authenticate")
+			httpx.Error(c, http.StatusInternalServerError, "could not authenticate")
 			return
 		}
 		if !exists {
-			abort(c, http.StatusUnauthorized, "unknown user")
+			httpx.Error(c, http.StatusUnauthorized, "unknown user")
 			return
 		}
 
@@ -60,8 +62,4 @@ func bearerToken(c *gin.Context) (string, bool) {
 // UserID returns the authenticated user id stored by RequireUser.
 func UserID(c *gin.Context) int64 {
 	return c.GetInt64(contextKey)
-}
-
-func abort(c *gin.Context, status int, msg string) {
-	c.AbortWithStatusJSON(status, gin.H{"error": msg})
 }

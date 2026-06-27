@@ -1,10 +1,11 @@
-.PHONY: help build run seed migrate-up migrate-down migrate-create migrate-version migrate-force test vet fmt lint lint-fix tidy docker-build up down start stop logs debug-up debug-down debug-start debug-stop clean
+.PHONY: help build run seed sqlc migrate-up migrate-down migrate-create migrate-version migrate-force test vet fmt lint lint-fix tidy docker-build up down start stop logs debug-up debug-down debug-start debug-stop clean
 
 DEBUG_COMPOSE := docker compose -f docker-compose.yml -f docker-compose.debug.yml
 
 APP := notifications-api
 GOLANGCI_VERSION ?= v2.12.2
 MIGRATE_VERSION ?= v4.19.1
+SQLC_VERSION ?= v1.31.1
 GOBIN ?= $(shell go env GOPATH)/bin
 MIGRATIONS_DIR := internal/db/migrations
 DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/notifications?sslmode=disable
@@ -21,6 +22,12 @@ run: ## Run the server locally (needs Postgres reachable via DATABASE_URL)
 
 seed: ## Seed the DB with 1000 users and 1M notifications (TRUNCATEs first)
 	go run ./cmd/seed
+
+sqlc: $(GOBIN)/sqlc ## Generate type-safe DB code from internal/db/queries
+	$(GOBIN)/sqlc generate
+
+$(GOBIN)/sqlc:
+	go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
 migrate-up: $(GOBIN)/migrate ## Apply all pending up migrations
 	$(GOBIN)/migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)" up

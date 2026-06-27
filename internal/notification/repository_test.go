@@ -27,8 +27,8 @@ func TestRepoCreate(t *testing.T) {
 	repo, mock := newTestRepo(t)
 	now := time.Now()
 	mock.ExpectQuery("INSERT INTO notifications").
-		WithArgs("hello", StatusUnread, int64(42)).
-		WillReturnRows(notifRows().AddRow(int64(1), "hello", StatusUnread, int64(42), now))
+		WithArgs("hello", "unread", int64(42)).
+		WillReturnRows(notifRows().AddRow(int64(1), "hello", "unread", int64(42), now))
 
 	got, err := repo.Create(context.Background(), Notification{Text: "hello", Status: StatusUnread, UserID: 42})
 	if err != nil {
@@ -47,7 +47,7 @@ func TestRepoGet(t *testing.T) {
 	now := time.Now()
 	mock.ExpectQuery("SELECT id, text, status, user_id, timestamp").
 		WithArgs(int64(3), int64(7)).
-		WillReturnRows(notifRows().AddRow(int64(3), "hi", StatusRead, int64(7), now))
+		WillReturnRows(notifRows().AddRow(int64(3), "hi", "read", int64(7), now))
 
 	got, err := repo.Get(context.Background(), 7, 3)
 	if err != nil {
@@ -77,12 +77,12 @@ func TestRepoList(t *testing.T) {
 	repo, mock := newTestRepo(t)
 	now := time.Now()
 	mock.ExpectQuery("SELECT id, text, status, user_id, timestamp").
-		WithArgs(int64(1)).
+		WithArgs(int64(1), int32(50), int32(0)).
 		WillReturnRows(notifRows().
-			AddRow(int64(1), "a", StatusUnread, int64(1), now).
-			AddRow(int64(2), "b", StatusRead, int64(1), now))
+			AddRow(int64(1), "a", "unread", int64(1), now).
+			AddRow(int64(2), "b", "read", int64(1), now))
 
-	list, err := repo.List(context.Background(), 1)
+	list, err := repo.List(context.Background(), 1, 50, 0)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -95,8 +95,8 @@ func TestRepoUpdate(t *testing.T) {
 	repo, mock := newTestRepo(t)
 	now := time.Now()
 	mock.ExpectQuery("UPDATE notifications").
-		WithArgs("new", StatusRead, int64(5), int64(7)).
-		WillReturnRows(notifRows().AddRow(int64(5), "new", StatusRead, int64(7), now))
+		WithArgs("new", "read", int64(5), int64(7)).
+		WillReturnRows(notifRows().AddRow(int64(5), "new", "read", int64(7), now))
 
 	got, err := repo.Update(context.Background(), 7, 5, UpdateInput{Text: "new", Status: StatusRead})
 	if err != nil {
@@ -113,7 +113,7 @@ func TestRepoUpdate(t *testing.T) {
 func TestRepoUpdateNotFound(t *testing.T) {
 	repo, mock := newTestRepo(t)
 	mock.ExpectQuery("UPDATE notifications").
-		WithArgs("x", StatusRead, int64(5), int64(7)).
+		WithArgs("x", "read", int64(5), int64(7)).
 		WillReturnRows(notifRows())
 
 	_, err := repo.Update(context.Background(), 7, 5, UpdateInput{Text: "x", Status: StatusRead})

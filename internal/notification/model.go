@@ -2,8 +2,34 @@ package notification
 
 import (
 	"errors"
+	"strconv"
 	"time"
 )
+
+const dateLayout = "2006-01-02"
+
+// Date is a timestamp that marshals to / parses from a YYYY-MM-DD JSON string.
+type Date time.Time
+
+func (d Date) MarshalJSON() ([]byte, error) {
+	return []byte(strconv.Quote(time.Time(d).Format(dateLayout))), nil
+}
+
+func (d *Date) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	if s == "" {
+		return nil
+	}
+	t, err := time.Parse(dateLayout, s)
+	if err != nil {
+		return err
+	}
+	*d = Date(t)
+	return nil
+}
 
 // Status enumerates the allowed notification states.
 type Status string
@@ -23,13 +49,14 @@ func (s Status) Valid() bool {
 	}
 }
 
-// Notification is the core domain entity. The db tags drive pgx row mapping.
+// Notification is the core domain entity. UserID is internal (used for
+// ownership scoping) and never serialized; Timestamp renders as YYYY-MM-DD.
 type Notification struct {
-	ID        int64     `json:"id" db:"id"`
-	Text      string    `json:"text" db:"text"`
-	Status    Status    `json:"status" db:"status"`
-	UserID    int64     `json:"user_id" db:"user_id"`
-	Timestamp time.Time `json:"timestamp" db:"timestamp"`
+	ID        int64  `json:"id"`
+	Text      string `json:"text"`
+	Status    Status `json:"status"`
+	UserID    int64  `json:"-"`
+	Timestamp Date   `json:"timestamp"`
 }
 
 // ErrNotFound is returned when a notification does not exist.

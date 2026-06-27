@@ -41,11 +41,16 @@ The password hash is stored but never serialized.
 │   └── seed/                     # DB seeding command (seed.sql + main.go)
 ├── internal/
 │   ├── auth/                     # JWT token manager + bearer-token middleware
+│   ├── httpx/                    # shared response envelope (status/data/errorMessage)
 │   ├── db/
-│   │   ├── db.go                 # pgx connection pool + migration runner (golang-migrate) + DBTX
-│   │   └── migrations/           # versioned .up.sql / .down.sql files
-│   ├── notification/             # model / repository (pgx) / service / handler (+ tests)
-│   └── user/                     # model / repository (pgx) / service / handler (+ tests)
+│   │   ├── db.go                 # pgx connection pool + migration runner (golang-migrate)
+│   │   ├── tx.go                 # RunInTx transaction helper
+│   │   ├── migrations/           # versioned .up.sql / .down.sql files (also sqlc's schema)
+│   │   ├── queries/              # *.sql query source for sqlc
+│   │   └── sqlc/                 # sqlc-generated query layer (DO NOT EDIT)
+│   ├── notification/             # model / repository (sqlc) / service / handler (+ tests)
+│   └── user/                     # model / repository (sqlc) / service / handler (+ tests)
+├── sqlc.yaml
 ├── Dockerfile
 ├── docker-compose.yml
 ├── Makefile
@@ -56,9 +61,44 @@ The password hash is stored but never serialized.
 
 Each domain package is a vertical slice with three layers wired by constructors (dependency injection); there is no global database handle and `context.Context` flows through every call:
 
-- **handler** — HTTP only: binds/validates input, calls the service, maps domain errors to status codes.
+- **handler** — HTTP only: binds/validates input, calls the service, and writes the shared `httpx` envelope.
 - **service** — business logic: password hashing, credential verification, and token issuance (`user`); default status and per-user ownership (`notification`).
-- **repository** — data access over a `*pgxpool.Pool` (behind a small `db.DBTX` interface) using pgx's `CollectRows` / `RowToStructByName`; maps `pgx.ErrNoRows` → `ErrNotFound` and unique violations (`23505`) → `ErrUsernameTaken`.
+- **repository** — a thin adapter over the [sqlc](https://sqlc.dev)-generated `*Queries`; maps generated rows → domain models and `pgx.ErrNoRows` → `ErrNotFound`, unique violations (`23505`) → `ErrUsernameTaken`. Constructors take `sqlc.DBTX`, satisfied by `*pgxpool.Pool`, a `pgx.Tx`, or pgxmock.
+
+### Response envelope
+
+Every JSON endpoint answers in one of two shapes:
+
+```jsonc
+{ "status": "ok",    "data": { /* ... */ } }
+{ "status": "error", "errorMessage": "…", "data": {} }
+```
+
+List endpoints embed paging in `data`, e.g. `GET /notifications` → `data: { notifications: [...], pagination: { limit, offset } }` (`?limit&offset`, default 50/0, cap 100).
+
+### Database queries (sqlc)
+
+SQL is **not** hand-scanned. Queries live in `internal/db/queries/*.sql` (annotated `-- name: X :one|:many|:execrows`) and sqlc generates a type-safe layer in `internal/db/sqlc`, validated against the migrations as its schema. Generated code is committed, so `go build` works without sqlc installed.
+
+To add or change a query:
+
+1. Edit/add a migration in `internal/db/migrations` if the schema changes.
+2. Edit `internal/db/queries/*.sql`.
+3. Run `make sqlc` to regenerate.
+4. Call the new method from a repository, mapping the row to a domain model.
+
+### Transactions
+
+For atomic multi-step flows (e.g. placing a bet and debiting a wallet), wrap the work in `db.RunInTx` and build tx-scoped repositories from the provided `pgx.Tx` — they then share one transaction that commits or rolls back together:
+
+```go
+err := db.RunInTx(ctx, pool, func(tx pgx.Tx) error {
+    notifs  := notification.NewRepository(tx)
+    wallets := wallet.NewRepository(tx)
+    // ... use both; any returned error rolls everything back
+    return nil
+})
+```
 
 ## API endpoints
 
@@ -138,7 +178,8 @@ make seed      # optional: load sample data
 make help            # list all targets
 make build           # build ./bin/server
 make run             # run the server (auto-migrates on startup)
-make seed            # load 1000 users + 1M notifications (TRUNCATEs first)
+make seed            # load sample data (TRUNCATEs first)
+make sqlc            # regenerate internal/db/sqlc from queries (auto-installs pinned sqlc)
 make migrate-up      # apply pending up migrations
 make migrate-down    # roll back the most recent migration
 make migrate-create  # scaffold a migration (name=...)
@@ -174,10 +215,11 @@ Imports are grouped with the `notifications-api` module as a local prefix. Test 
 make test
 ```
 
-- **Repository tests** use [`pgxmock`](https://github.com/pashagolub/pgxmock) to verify SQL and error mapping (`pgx.ErrNoRows` → `ErrNotFound`, unique violation → `ErrUsernameTaken`) without a real database.
+- **Repository tests** use [`pgxmock`](https://github.com/pashagolub/pgxmock) against the sqlc-generated queries to verify SQL and error mapping (`pgx.ErrNoRows` → `ErrNotFound`, unique violation → `ErrUsernameTaken`) without a real database.
 - **Service tests** cover business logic (bcrypt hashing/verification, login error mapping, default status) against in-memory fakes.
-- **Handler tests** exercise routing, validation, and status codes against in-memory fakes via `httptest`.
+- **Handler tests** exercise routing, validation, and status codes against in-memory fakes via `httptest`, decoding the response envelope.
 - **Auth tests** cover the JWT round-trip (sign/verify, wrong secret, expiry) and the middleware (missing/invalid token → 401), including the composed router wiring in `cmd/server`.
+- **Transaction tests** verify `db.RunInTx` commit/rollback via pgxmock's `ExpectBegin`/`ExpectCommit`/`ExpectRollback`.
 
 ## Example requests
 

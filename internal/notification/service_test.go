@@ -16,8 +16,10 @@ func (f *fakeRepo) Create(_ context.Context, n Notification) (*Notification, err
 	return &n, nil
 }
 func (f *fakeRepo) Get(context.Context, int64, int64) (*Notification, error) { return nil, ErrNotFound }
-func (f *fakeRepo) List(context.Context, int64) ([]Notification, error)      { return nil, nil }
-func (f *fakeRepo) Delete(context.Context, int64, int64) error               { return nil }
+func (f *fakeRepo) List(context.Context, int64, int, int) ([]Notification, error) {
+	return nil, nil
+}
+func (f *fakeRepo) Delete(context.Context, int64, int64) error { return nil }
 func (f *fakeRepo) Update(context.Context, int64, int64, UpdateInput) (*Notification, error) {
 	return nil, ErrNotFound
 }

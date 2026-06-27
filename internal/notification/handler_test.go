@@ -40,7 +40,7 @@ func (f *fakeService) Create(_ context.Context, userID int64, in CreateInput) (*
 	if status == "" {
 		status = StatusUnread
 	}
-	n := &Notification{ID: f.nextID, Text: in.Text, Status: status, UserID: userID, Timestamp: time.Now()}
+	n := &Notification{ID: f.nextID, Text: in.Text, Status: status, UserID: userID, Timestamp: Date(time.Now())}
 	f.items[n.ID] = n
 	f.nextID++
 	return n, nil
@@ -54,7 +54,7 @@ func (f *fakeService) Get(_ context.Context, userID, id int64) (*Notification, e
 	return n, nil
 }
 
-func (f *fakeService) List(_ context.Context, userID int64) ([]Notification, error) {
+func (f *fakeService) List(_ context.Context, userID int64, _, _ int) ([]Notification, error) {
 	out := make([]Notification, 0, len(f.items))
 	for _, n := range f.items {
 		if n.UserID == userID {
@@ -103,6 +103,26 @@ func do(t *testing.T, router *gin.Engine, method, path, body string) *httptest.R
 	return rec
 }
 
+// decodeData asserts a success envelope and unmarshals its data block.
+func decodeData(t *testing.T, rec *httptest.ResponseRecorder, dst any) {
+	t.Helper()
+	var e struct {
+		Status string          `json:"status"`
+		Data   json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &e); err != nil {
+		t.Fatalf("decode envelope: %v (body=%s)", err, rec.Body.String())
+	}
+	if e.Status != "ok" {
+		t.Fatalf("expected status ok, got %q (body=%s)", e.Status, rec.Body.String())
+	}
+	if dst != nil {
+		if err := json.Unmarshal(e.Data, dst); err != nil {
+			t.Fatalf("decode data: %v", err)
+		}
+	}
+}
+
 func TestCreateAndGet(t *testing.T) {
 	mux := testServer()
 
@@ -110,12 +130,12 @@ func TestCreateAndGet(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	var created Notification
-	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
-		t.Fatalf("decode: %v", err)
+	var created struct {
+		Notification Notification `json:"notification"`
 	}
-	if created.Status != StatusUnread {
-		t.Fatalf("expected default status unread, got %s", created.Status)
+	decodeData(t, rec, &created)
+	if created.Notification.Status != StatusUnread {
+		t.Fatalf("expected default status unread, got %s", created.Notification.Status)
 	}
 
 	rec = do(t, mux, http.MethodGet, "/notifications/1", "")
@@ -156,10 +176,12 @@ func TestUpdate(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	var updated Notification
-	_ = json.Unmarshal(rec.Body.Bytes(), &updated)
-	if updated.Text != "bye" || updated.Status != StatusRead {
-		t.Fatalf("unexpected update result: %+v", updated)
+	var updated struct {
+		Notification Notification `json:"notification"`
+	}
+	decodeData(t, rec, &updated)
+	if updated.Notification.Text != "bye" || updated.Notification.Status != StatusRead {
+		t.Fatalf("unexpected update result: %+v", updated.Notification)
 	}
 }
 
@@ -204,7 +226,7 @@ func TestDelete(t *testing.T) {
 	do(t, mux, http.MethodPost, "/notifications", `{"text":"hi"}`)
 
 	rec := do(t, mux, http.MethodDelete, "/notifications/1", "")
-	if rec.Code != http.StatusNoContent {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("delete status = %d", rec.Code)
 	}
 	rec = do(t, mux, http.MethodDelete, "/notifications/1", "")
@@ -222,11 +244,18 @@ func TestList(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list status = %d", rec.Code)
 	}
-	var list []Notification
-	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
-		t.Fatalf("decode list: %v", err)
+	var resp struct {
+		Notifications []Notification `json:"notifications"`
+		Pagination    struct {
+			Limit  int `json:"limit"`
+			Offset int `json:"offset"`
+		} `json:"pagination"`
 	}
-	if len(list) != 2 {
-		t.Fatalf("expected 2, got %d", len(list))
+	decodeData(t, rec, &resp)
+	if len(resp.Notifications) != 2 {
+		t.Fatalf("expected 2, got %d", len(resp.Notifications))
+	}
+	if resp.Pagination.Limit != 50 || resp.Pagination.Offset != 0 {
+		t.Fatalf("unexpected pagination: %+v", resp.Pagination)
 	}
 }
