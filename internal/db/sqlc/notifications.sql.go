@@ -9,6 +9,38 @@ import (
 	"context"
 )
 
+const countNotificationStatusesForUsers = `-- name: CountNotificationStatusesForUsers :many
+SELECT status, count(*) AS count
+FROM notifications
+WHERE user_id = ANY($1::bigint[])
+GROUP BY status
+`
+
+type CountNotificationStatusesForUsersRow struct {
+	Status string
+	Count  int64
+}
+
+func (q *Queries) CountNotificationStatusesForUsers(ctx context.Context, userIds []int64) ([]CountNotificationStatusesForUsersRow, error) {
+	rows, err := q.db.Query(ctx, countNotificationStatusesForUsers, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountNotificationStatusesForUsersRow{}
+	for rows.Next() {
+		var i CountNotificationStatusesForUsersRow
+		if err := rows.Scan(&i.Status, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createNotification = `-- name: CreateNotification :one
 INSERT INTO notifications (text, status, user_id)
 VALUES ($1, $2, $3)
@@ -114,6 +146,28 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const rotateNotificationStatuses = `-- name: RotateNotificationStatuses :execrows
+UPDATE notifications
+SET status = CASE status
+    WHEN 'unread' THEN 'read'
+    WHEN 'read' THEN 'archived'
+    WHEN 'archived' THEN 'unread'
+    ELSE status
+END
+WHERE user_id = ANY($1::bigint[])
+`
+
+// Advances every notification for the given users one step:
+// unread -> read -> archived -> unread. The CASE is evaluated against each
+// row's original status, so the rotation is applied exactly once per row.
+func (q *Queries) RotateNotificationStatuses(ctx context.Context, userIds []int64) (int64, error) {
+	result, err := q.db.Exec(ctx, rotateNotificationStatuses, userIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateNotification = `-- name: UpdateNotification :one

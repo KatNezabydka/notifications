@@ -39,7 +39,7 @@ func run() error {
 	}
 	defer pool.Close()
 
-	log.Println("seeding 1001 users and 1,300,000 notifications (this truncates existing data)...")
+	log.Println("seeding 1,000,001 users and 10,300,000 notifications (this truncates existing data)...")
 	start := time.Now()
 	if _, err := pool.Exec(ctx, seedSQL); err != nil {
 		return err

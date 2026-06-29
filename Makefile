@@ -1,4 +1,4 @@
-.PHONY: help build run seed sqlc migrate-up migrate-down migrate-create migrate-version migrate-force test vet fmt lint lint-fix tidy docker-build up down start stop logs debug-up debug-down debug-start debug-stop clean
+.PHONY: help build run seed sync sync-dry sqlc migrate-up migrate-down migrate-create migrate-version migrate-force test vet fmt lint lint-fix tidy docker-build up down start stop logs debug-up debug-down debug-start debug-stop clean
 
 DEBUG_COMPOSE := docker compose -f docker-compose.yml -f docker-compose.debug.yml
 
@@ -20,8 +20,14 @@ build: ## Build the server binary into ./bin
 run: ## Run the server locally (needs Postgres reachable via DATABASE_URL)
 	go run ./cmd/server
 
-seed: ## Seed the DB with 1000 users and 1M notifications (TRUNCATEs first)
+seed: ## Seed the DB with 1M users and 10M notifications (TRUNCATEs first)
 	go run ./cmd/seed
+
+sync: ## Rotate every user's notification statuses (unread->read->archived->unread), 50 users/batch
+	go run ./cmd/sync
+
+sync-dry: ## Preview the status rotation without writing (read-only)
+	go run ./cmd/sync --dry-run
 
 sqlc: $(GOBIN)/sqlc ## Generate type-safe DB code from internal/db/queries
 	$(GOBIN)/sqlc generate

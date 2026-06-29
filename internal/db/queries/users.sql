@@ -10,3 +10,10 @@ WHERE username = $1;
 
 -- name: UserExists :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id = $1);
+
+-- name: ListUserIDsAfter :many
+SELECT id
+FROM users
+WHERE id > @after_id
+ORDER BY id
+LIMIT @row_limit;

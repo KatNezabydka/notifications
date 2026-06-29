@@ -143,12 +143,34 @@ All migration targets honour `DATABASE_URL` and can be overridden, e.g. `make mi
 
 ## Seeding
 
-`make seed` (or `go run ./cmd/seed`) loads sample data:
+`make seed` (or `go run ./cmd/seed`) loads sample data (~2 min):
 
-- **1000 users**, each with the password `password` (bcrypt-hashed via `pgcrypto`, so seeded accounts can actually log in).
-- **1,000,000 notifications**, spread unevenly across users (a long-tailed distribution — low user ids own far more rows than high ones).
+- **1,000,000 users**, each with the password `password`. The bcrypt hash is computed once and reused across all rows (hashing a million rows individually would take hours), so seeded accounts can still log in.
+- A fixed **`kate`** account (password `testpassword`) with an exact split of 100,000 unread + 100,000 read + 100,000 archived notifications — a stable target for manual testing.
+- **10,000,000 notifications**, spread unevenly across the generated users (a long-tailed distribution — low user ids own far more rows than high ones).
 
 The seed runs migrations first, then `TRUNCATE`s and reloads, so it is idempotent and safe to re-run. **It destroys existing data.**
+
+## Notification status sync
+
+`make sync` (or `go run ./cmd/sync`) advances every user's notifications one step — `unread → read → archived → unread` — using a single `CASE` update per batch (the rotation is applied exactly once per row). It walks the users table with keyset pagination so it scales to millions of rows:
+
+```bash
+make sync                            # rotate for real
+make sync-dry                        # read-only preview (no writes)
+go run ./cmd/sync --dry-run          # same as sync-dry
+go run ./cmd/sync --batch-size 5000  # tune users per batch (default 2000)
+```
+
+`--dry-run` reports how many notifications would change and the projected status breakdown without writing anything:
+
+```
+[dry-run] 1001 users, 1300001 notifications would be rotated (394ms)
+[dry-run] current:   unread=433097 read=433268 archived=433636
+[dry-run] projected: unread=433636 read=433097 archived=433268
+```
+
+For the seeded 1M-user table, raise `--batch-size` (e.g. `5000`) to reduce the number of round trips.
 
 ## Run with Docker (recommended)
 
@@ -178,7 +200,9 @@ make seed      # optional: load sample data
 make help            # list all targets
 make build           # build ./bin/server
 make run             # run the server (auto-migrates on startup)
-make seed            # load sample data (TRUNCATEs first)
+make seed            # load sample data: 1M users + 10M notifications (TRUNCATEs first)
+make sync            # rotate notification statuses (unread->read->archived->unread)
+make sync-dry        # preview the rotation without writing (read-only)
 make sqlc            # regenerate internal/db/sqlc from queries (auto-installs pinned sqlc)
 make migrate-up      # apply pending up migrations
 make migrate-down    # roll back the most recent migration

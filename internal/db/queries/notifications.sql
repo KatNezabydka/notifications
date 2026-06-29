@@ -24,3 +24,22 @@ RETURNING id, text, status, user_id, timestamp;
 -- name: DeleteNotification :execrows
 DELETE FROM notifications
 WHERE id = $1 AND user_id = $2;
+
+-- name: CountNotificationStatusesForUsers :many
+SELECT status, count(*) AS count
+FROM notifications
+WHERE user_id = ANY(@user_ids::bigint[])
+GROUP BY status;
+
+-- name: RotateNotificationStatuses :execrows
+-- Advances every notification for the given users one step:
+-- unread -> read -> archived -> unread. The CASE is evaluated against each
+-- row's original status, so the rotation is applied exactly once per row.
+UPDATE notifications
+SET status = CASE status
+    WHEN 'unread' THEN 'read'
+    WHEN 'read' THEN 'archived'
+    WHEN 'archived' THEN 'unread'
+    ELSE status
+END
+WHERE user_id = ANY(@user_ids::bigint[]);

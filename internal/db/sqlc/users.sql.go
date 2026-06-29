@@ -50,6 +50,39 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 	return i, err
 }
 
+const listUserIDsAfter = `-- name: ListUserIDsAfter :many
+SELECT id
+FROM users
+WHERE id > $1
+ORDER BY id
+LIMIT $2
+`
+
+type ListUserIDsAfterParams struct {
+	AfterID  int64
+	RowLimit int32
+}
+
+func (q *Queries) ListUserIDsAfter(ctx context.Context, arg ListUserIDsAfterParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listUserIDsAfter, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const userExists = `-- name: UserExists :one
 SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)
 `
