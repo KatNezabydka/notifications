@@ -153,24 +153,23 @@ The seed runs migrations first, then `TRUNCATE`s and reloads, so it is idempoten
 
 ## Notification status sync
 
-`make sync` (or `go run ./cmd/sync`) advances every user's notifications one step — `unread → read → archived → unread` — using a single `CASE` update per batch (the rotation is applied exactly once per row). It walks the users table with keyset pagination so it scales to millions of rows:
+`make sync` (or `go run ./cmd/sync`) advances every user's notifications one step — `unread → read → archived → unread` — using a single `CASE` update per batch (the rotation is applied exactly once per row). A producer walks the users table with keyset pagination and feeds id batches to a pool of worker goroutines that rotate them concurrently; batches are disjoint by `user_id`, so no row is touched twice and the per-batch `UPDATE`s never lock the same rows.
 
 ```bash
-make sync                            # rotate for real
-make sync-dry                        # read-only preview (no writes)
-go run ./cmd/sync --dry-run          # same as sync-dry
-go run ./cmd/sync --batch-size 5000  # tune users per batch (default 2000)
+make sync                              # rotate for real
+make sync-dry                          # read-only preview (no writes)
+go run ./cmd/sync --dry-run            # same as sync-dry
+go run ./cmd/sync --batch-size 5000    # users per batch (default 2000)
+go run ./cmd/sync --workers 8          # concurrent workers (default 8; keep <= DB pool size, 10)
 ```
 
 `--dry-run` reports how many notifications would change and the projected status breakdown without writing anything:
 
 ```
-[dry-run] 1001 users, 1300001 notifications would be rotated (394ms)
-[dry-run] current:   unread=433097 read=433268 archived=433636
-[dry-run] projected: unread=433636 read=433097 archived=433268
+[dry-run] 1000001 users, 10300000 notifications would be rotated (5.032s, 8 workers)
+[dry-run] current:   unread=3431007 read=3434643 archived=3434350
+[dry-run] projected: unread=3434350 read=3431007 archived=3434643
 ```
-
-For the seeded 1M-user table, raise `--batch-size` (e.g. `5000`) to reduce the number of round trips.
 
 ## Run with Docker (recommended)
 
