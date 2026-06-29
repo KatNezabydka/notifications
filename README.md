@@ -37,8 +37,9 @@ The password hash is stored but never serialized.
 ```
 .
 ├── cmd/
-│   ├── server/main.go            # entrypoint: config, DB connect, migrate, router, HTTP server
-│   └── seed/                     # DB seeding command (seed.sql + main.go)
+│   ├── server/                   # API entrypoint: config, DB connect, migrate, router, HTTP server
+│   ├── seed/                     # DB seeding command (seed.sql + main.go)
+│   └── sync/                     # notification status rotation (concurrent worker pool)
 ├── internal/
 │   ├── auth/                     # JWT token manager + bearer-token middleware
 │   ├── httpx/                    # shared response envelope (status/data/errorMessage)
@@ -50,9 +51,12 @@ The password hash is stored but never serialized.
 │   │   └── sqlc/                 # sqlc-generated query layer (DO NOT EDIT)
 │   ├── notification/             # model / repository (sqlc) / service / handler (+ tests)
 │   └── user/                     # model / repository (sqlc) / service / handler (+ tests)
-├── sqlc.yaml
-├── Dockerfile
-├── docker-compose.yml
+├── sqlc.yaml                     # sqlc config (queries + schema → internal/db/sqlc)
+├── .env / .env.example           # environment config (.env is gitignored)
+├── Dockerfile                    # production image
+├── Dockerfile-debug              # Delve debug image (remote debugging on :2345)
+├── docker-compose.yml            # base stack (db + api)
+├── docker-compose.debug.yml      # debug override (api under Delve)
 ├── Makefile
 └── README.md
 ```
